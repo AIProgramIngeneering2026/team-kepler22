@@ -6,9 +6,9 @@ package service
 import (
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/job"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/registry"
@@ -21,7 +21,19 @@ const MaxComponents = 10000
 // cancelAttempts ограничивает повторы Cancel, если Job меняет состояние прямо во время отмены.
 const cancelAttempts = 3
 
-var ErrInvalidParams = errors.New("invalid_params")
+var (
+	ErrInvalidParams       = errors.New("invalid_params")
+	ErrIdempotencyConflict = errors.New("idempotency_conflict")
+)
+
+// IdempotencyRepository реализуется хранилищем с поддержкой ключей идемпотентности (ADR-0002).
+type IdempotencyRepository interface {
+	// CreateWithIdempotencyKey в одной транзакции проверяет ключ:
+	// - ключа нет (или срок истёк) → сохраняет j и ключ, reused = false;
+	// - ключ есть и reqHash совпадает → возвращает существующий Job, reused = true;
+	// - ключ есть и reqHash другой → возвращает ErrIdempotencyConflict.
+	CreateWithIdempotencyKey(ctx context.Context, key, reqHash string, ttl time.Duration, j *job.Job) (stored *job.Job, reused bool, err error)
+}
 
 // Problem говорит, что не так с запросом. Как показать это клиенту, решает HTTP-адаптер.
 type Problem string
@@ -81,11 +93,7 @@ func New(repo job.Repository, reg *registry.Registry, sched Scheduler) *Service 
 
 // Submit сохраняет Job в created. Выполнит его свободный обработчик.
 func (s *Service) Submit(ctx context.Context, req Request) (*job.Job, error) {
-	sources, err := s.validate(req)
-	if err != nil {
-		return nil, err
-	}
-	j, err := job.New(s.newID(), sources, req.Components)
+	j, err := s.buildJob(req)
 	if err != nil {
 		return nil, err
 	}
@@ -94,6 +102,39 @@ func (s *Service) Submit(ctx context.Context, req Request) (*job.Job, error) {
 	}
 	s.sched.Notify()
 	return j, nil
+}
+
+// SubmitIdempotent создаёт Job с защитой от повтора по Idempotency-Key (ADR-0002).
+// При повторе с тем же ключом и телом возвращает прежний Job (reused = true) без создания нового.
+func (s *Service) SubmitIdempotent(ctx context.Context, req Request, key, reqHash string, ttl time.Duration) (*job.Job, bool, error) {
+	if key == "" {
+		j, err := s.Submit(ctx, req)
+		return j, false, err
+	}
+	j, err := s.buildJob(req)
+	if err != nil {
+		return nil, false, err
+	}
+	idemRepo, ok := s.repo.(IdempotencyRepository)
+	if !ok {
+		return nil, false, fmt.Errorf("хранилище не поддерживает ключи идемпотентности")
+	}
+	stored, reused, err := idemRepo.CreateWithIdempotencyKey(ctx, key, reqHash, ttl, j)
+	if err != nil {
+		return nil, false, err
+	}
+	if !reused {
+		s.sched.Notify()
+	}
+	return stored, reused, nil
+}
+
+func (s *Service) buildJob(req Request) (*job.Job, error) {
+	sources, err := s.validate(req)
+	if err != nil {
+		return nil, err
+	}
+	return job.New(s.newID(), sources, req.Components)
 }
 
 func (s *Service) Get(ctx context.Context, id string) (*job.Job, error) {
@@ -183,9 +224,11 @@ func (s *Service) validateSources(sources []string) error {
 }
 
 func randomID() string {
-	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
 		panic(err)
 	}
-	return hex.EncodeToString(b)
+	b[6] = (b[6] & 0x0f) | 0x40 // UUID v4
+	b[8] = (b[8] & 0x3f) | 0x80 // вариант RFC 4122
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
