@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/job"
+	"github.com/AIProgramIngeneering2026/team-kepler22/internal/prioritizer"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/registry"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/tool"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/vuln"
@@ -117,6 +118,7 @@ func (r *run) finish() {
 		r.onCancel()
 		return
 	}
+	r.report.Findings = prioritizer.Prioritize(r.report.Findings)
 	r.apply(r.job.Finish(r.report))
 }
 

@@ -115,6 +115,7 @@ type Job struct {
 	status     Status
 	createdAt  time.Time
 	updatedAt  time.Time
+	finishedAt *time.Time
 	report     *Report
 	err        *Error
 }
@@ -174,8 +175,12 @@ func (j *Job) transition(to Status, apply func()) error {
 	if apply != nil {
 		apply()
 	}
+	now := time.Now().UTC()
 	j.status = to
-	j.updatedAt = time.Now().UTC()
+	j.updatedAt = now
+	if to.Terminal() {
+		j.finishedAt = &now
+	}
 	return nil
 }
 
@@ -203,6 +208,7 @@ type Snapshot struct {
 	Status     Status
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	FinishedAt *time.Time
 	Report     *Report
 	Error      *Error
 }
@@ -217,6 +223,10 @@ func (j *Job) Snapshot() Snapshot {
 		Status:     j.status,
 		CreatedAt:  j.createdAt,
 		UpdatedAt:  j.updatedAt,
+	}
+	if j.finishedAt != nil {
+		t := *j.finishedAt
+		s.FinishedAt = &t
 	}
 	if j.report != nil {
 		r := j.report.clone()
@@ -241,7 +251,9 @@ func Restore(s Snapshot) (*Job, error) {
 	hasReport, hasErr := s.Report != nil, s.Error != nil
 	ok := false
 	switch s.Status {
-	case Created, Running, Cancelled:
+	case Created, Running:
+		ok = !hasReport && !hasErr && s.FinishedAt == nil
+	case Cancelled:
 		ok = !hasReport && !hasErr
 	case Done:
 		ok = hasReport && !hasErr && len(s.Report.MissingSources) == 0
@@ -260,6 +272,10 @@ func Restore(s Snapshot) (*Job, error) {
 		status:     s.Status,
 		createdAt:  s.CreatedAt,
 		updatedAt:  s.UpdatedAt,
+	}
+	if s.FinishedAt != nil {
+		t := *s.FinishedAt
+		j.finishedAt = &t
 	}
 	if hasReport {
 		r := s.Report.clone()

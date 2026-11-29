@@ -9,11 +9,24 @@ type Component struct {
 	PURL      string
 }
 
+// Level это уровень приоритета уязвимости в отчёте (docs/api/openapi.yaml).
+type Level string
+
+const (
+	LevelUrgent  Level = "urgent"
+	LevelSoon    Level = "soon"
+	LevelPlanned Level = "planned"
+	LevelLater   Level = "later"
+	LevelNoData  Level = "no_data"
+)
+
 // Finding это одна уязвимость в одном пакете после склейки идентификаторов.
 type Finding struct {
 	IDs           []string // все идентификаторы: GHSA, GO, CVE и т. д.
 	CVEs          []string // только CVE, по ним работают KEV и EPSS
 	Package       Component
+	Level         Level
+	Reason        string
 	CVSS          *float64
 	EPSS          *float64
 	InKEV         bool
