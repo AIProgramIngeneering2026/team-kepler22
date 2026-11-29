@@ -60,17 +60,26 @@ VexLLM, vulntriage, vuln-triage-mcp. Это утилиты командной с
 
 ## Тесты
 
+Все модульные, интеграционные, контрактные (по `docs/api/openapi.yaml`) тесты и проверки миграций SQLite запускаются одной командой без внешней БД:
+
 ```
 go test ./...
 ```
 
 ## Запуск
 
-Появится к практике 7. Целевой вариант
+Локальный запуск HTTP API на SQLite (миграции применяются автоматически):
 
 ```
-docker compose up
+VULNTRIAGE_API_KEY=dev-secret go run ./cmd/vulntriage
 ```
+
+Переменные окружения:
+* `VULNTRIAGE_API_KEY` — обязательный ключ доступа для заголовка `X-API-Key` (ADR-0003).
+* `VULNTRIAGE_DB_PATH` — путь к файлу SQLite (по умолчанию `vulntriage.db`).
+* `VULNTRIAGE_ADDR` — адрес прослушивания (по умолчанию `:8080`).
+
+Целевой вариант с PostgreSQL и `docker compose up` появится на следующих практиках.
 
 ## Документы
 
