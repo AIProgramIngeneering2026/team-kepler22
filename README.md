@@ -60,10 +60,24 @@ VexLLM, vulntriage, vuln-triage-mcp. Это утилиты командной с
 
 ## Тесты
 
-Все модульные, интеграционные, контрактные (по `docs/api/openapi.yaml`) тесты и проверки миграций SQLite запускаются одной командой без внешней БД:
+Все модульные, интеграционные, контрактные (по `docs/api/openapi.yaml`) и E2E-тесты запускаются одной командой без внешней БД:
 
 ```
 go test ./...
+```
+
+Запуск с проверкой независимости от порядка и измерением покрытия кода (порог в CI — не ниже 80% по `./internal/...`):
+
+```bash
+# Linux / macOS / Git Bash
+go test -race -shuffle=on -coverpkg=./internal/... -coverprofile=coverage.out ./...
+go tool cover -func=coverage.out
+```
+
+```powershell
+# PowerShell (Windows)
+go test -shuffle=on "-coverpkg=./internal/..." "-coverprofile=coverage.out" ./...
+go tool cover "-func=coverage.out"
 ```
 
 ## Запуск
@@ -84,4 +98,5 @@ VULNTRIAGE_API_KEY=dev-secret go run ./cmd/vulntriage
 ## Документы
 
 * [Сценарии и требования](docs/requirements.md)
+* [Стратегия тестирования](docs/testing.md)
 * [Как мы работаем](CONTRIBUTING.md)
