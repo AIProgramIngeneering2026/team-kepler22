@@ -13,5 +13,13 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go vet ./...
-      - run: go test -race ./...
+      - name: Vet
+        run: go vet ./...
+      - name: Run tests with race detector, shuffle and coverage
+        run: go test -race -shuffle=on -coverpkg=./internal/... -coverprofile=coverage.out ./...
+      - name: Check coverage threshold (>= 80%)
+        run: |
+          go tool cover -func=coverage.out
+          TOTAL=$(go tool cover -func=coverage.out | awk '/^total:/ {gsub("%","",$3); print $3}')
+          echo "Total coverage: ${TOTAL}%"
+          awk -v cov="$TOTAL" -v min=80.0 'BEGIN { if (cov + 0 < min) { print "Coverage " cov "% is below threshold " min "%"; exit 1 } }'
