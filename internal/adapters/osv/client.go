@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"strings"
@@ -114,12 +115,33 @@ func (c *Client) Query(ctx context.Context, components []vuln.Component) ([]vuln
 		return nil, fmt.Errorf("%w: %v", tool.ErrSourceUnavailable, err)
 	}
 
+	if err := validateHTTPResponse(resp); err != nil {
+		return nil, err
+	}
+
 	findings, err := parseBatchResponse(body, components)
 	if err != nil {
 		return nil, err
 	}
 	c.enrichCompactFindings(ctx, findings)
 	return findings, nil
+}
+
+func validateHTTPResponse(resp *http.Response) error {
+	switch {
+	case resp.StatusCode == http.StatusOK:
+	case resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode >= 500 && resp.StatusCode <= 599):
+		return fmt.Errorf("%w: OSV вернул HTTP %d", tool.ErrSourceUnavailable, resp.StatusCode)
+	default:
+		return fmt.Errorf("%w: OSV вернул HTTP %d", tool.ErrBadResponse, resp.StatusCode)
+	}
+
+	rawCT := resp.Header.Get("Content-Type")
+	mediaType, _, err := mime.ParseMediaType(rawCT)
+	if err != nil || mediaType != "application/json" {
+		return fmt.Errorf("%w: неожиданный Content-Type %q", tool.ErrBadResponse, rawCT)
+	}
+	return nil
 }
 
 func marshalBatchRequest(components []vuln.Component) ([]byte, error) {
@@ -142,13 +164,19 @@ func parseBatchResponse(body []byte, components []vuln.Component) ([]vuln.Findin
 	if err := json.Unmarshal(body, &parsed); err != nil {
 		return nil, fmt.Errorf("%w: не удалось разобрать JSON OSV: %v", tool.ErrBadResponse, err)
 	}
+	if parsed.Results == nil {
+		return nil, fmt.Errorf("%w: в ответе OSV отсутствует поле results", tool.ErrBadResponse)
+	}
+	if len(parsed.Results) != len(components) {
+		return nil, fmt.Errorf("%w: OSV вернул %d результатов вместо %d", tool.ErrBadResponse, len(parsed.Results), len(components))
+	}
 
 	var findings []vuln.Finding
 	for i, res := range parsed.Results {
-		if i >= len(components) {
-			break
-		}
 		for _, v := range res.Vulns {
+			if strings.TrimSpace(v.ID) == "" {
+				return nil, fmt.Errorf("%w: в ответе OSV найдена запись без id", tool.ErrBadResponse)
+			}
 			ids := make([]string, 0, 1+len(v.Aliases))
 			ids = append(ids, v.ID)
 			ids = append(ids, v.Aliases...)
