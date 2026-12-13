@@ -92,6 +92,11 @@ VULNTRIAGE_API_KEY=dev-secret go run ./cmd/vulntriage
 * `VULNTRIAGE_API_KEY` — обязательный ключ доступа для заголовка `X-API-Key` (ADR-0003).
 * `VULNTRIAGE_DB_PATH` — путь к файлу SQLite (по умолчанию `vulntriage.db`).
 * `VULNTRIAGE_ADDR` — адрес прослушивания (по умолчанию `:8080`).
+* `VULNTRIAGE_OSV_URL` — базовый URL внешнего API OSV.dev (по умолчанию `https://api.osv.dev`).
+* `VULNTRIAGE_KEV_URL` — URL каталога CISA KEV (по умолчанию официальный JSON CISA).
+* `VULNTRIAGE_EPSS_URL` — базовый URL API FIRST EPSS (по умолчанию `https://api.first.org`).
+
+Интеграционные и контрактные тесты запускаются одной командой `go test ./...` против локальных fake-серверов без доступа в интернет и без учётных данных поставщиков.
 
 Целевой вариант с PostgreSQL и `docker compose up` появится на следующих практиках.
 

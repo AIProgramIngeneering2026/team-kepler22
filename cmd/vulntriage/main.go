@@ -1,4 +1,5 @@
-// Команда vulntriage запускает HTTP-сервис VulnTriage с хранилищем SQLite и фоновыми обработчиками.
+// Команда vulntriage запускает HTTP-сервис VulnTriage с хранилищем SQLite, фоновыми обработчиками
+// и HTTP-адаптерами к OSV.dev, CISA KEV и FIRST EPSS.
 package main
 
 import (
@@ -11,6 +12,9 @@ import (
 	"syscall"
 	"time"
 
+	epssadapter "github.com/AIProgramIngeneering2026/team-kepler22/internal/adapters/epss"
+	kevadapter "github.com/AIProgramIngeneering2026/team-kepler22/internal/adapters/kev"
+	osvadapter "github.com/AIProgramIngeneering2026/team-kepler22/internal/adapters/osv"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/dispatcher"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/httpapi"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/registry"
@@ -20,7 +24,6 @@ import (
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/tools/epss"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/tools/kev"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/tools/osv"
-	"github.com/AIProgramIngeneering2026/team-kepler22/internal/vuln"
 )
 
 func main() {
@@ -44,10 +47,14 @@ func main() {
 	}
 	defer repo.Close()
 
+	osvClient := osvadapter.New(osvadapter.Config{BaseURL: envOr("VULNTRIAGE_OSV_URL", osvadapter.DefaultBaseURL)})
+	kevClient := kevadapter.New(kevadapter.Config{URL: envOr("VULNTRIAGE_KEV_URL", kevadapter.DefaultURL)})
+	epssClient := epssadapter.New(epssadapter.Config{BaseURL: envOr("VULNTRIAGE_EPSS_URL", epssadapter.DefaultBaseURL)})
+
 	reg, err := registry.New(
-		osv.New(stubOSVClient{}),
-		kev.New(stubKEVClient{}),
-		epss.New(stubEPSSClient{}),
+		osv.New(osvClient),
+		kev.New(kevClient),
+		epss.New(epssClient),
 	)
 	if err != nil {
 		log.Error("не удалось собрать Registry", "err", err)
@@ -95,23 +102,4 @@ func envOr(key, fallback string) string {
 		return v
 	}
 	return fallback
-}
-
-// Заглушки внешних клиентов (настоящие HTTP-адаптеры к OSV/KEV/EPSS появятся на следующих практиках).
-type stubOSVClient struct{}
-
-func (stubOSVClient) Query(_ context.Context, _ []vuln.Component) ([]vuln.Finding, error) {
-	return nil, nil
-}
-
-type stubKEVClient struct{}
-
-func (stubKEVClient) Catalog(_ context.Context) (kev.Catalog, error) {
-	return kev.Catalog{CVEs: map[string]bool{}}, nil
-}
-
-type stubEPSSClient struct{}
-
-func (stubEPSSClient) Scores(_ context.Context, _ []string) (map[string]float64, error) {
-	return map[string]float64{}, nil
 }
