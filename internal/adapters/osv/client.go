@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -22,40 +21,25 @@ import (
 const (
 	// DefaultBaseURL — боевой адрес OSV.dev. В тестах подменяется на URL fake-сервера.
 	DefaultBaseURL = "https://api.osv.dev"
-	// DefaultAttemptTimeout ограничивает ожидание одной HTTP-попытки (docs/tool-contract.md).
-	DefaultAttemptTimeout = 10 * time.Second
-	// DefaultTotalTimeout ограничивает общее время выполнения операции с учётом повторов.
-	DefaultTotalTimeout = 35 * time.Second
-	// DefaultMaxRetries задаёт число повторов после первой неудачной попытки.
-	DefaultMaxRetries = 3
 	// maxResponseBytes ограничивает чтение тела ответа внешнего сервиса.
 	maxResponseBytes = 10 * 1024 * 1024
 )
 
 // Config задаёт параметры HTTP-адаптера OSV.dev.
 type Config struct {
-	BaseURL        string
-	HTTPClient     *http.Client
-	AttemptTimeout time.Duration
-	TotalTimeout   time.Duration
-	// MaxRetries задаёт число повторов (0 означает значение по умолчанию 3; отрицательное отключает повторы).
-	MaxRetries int
-	Backoff    []time.Duration
+	BaseURL    string
+	HTTPClient *http.Client
 }
 
 // Client реализует osvtool.Client через HTTP POST /v1/querybatch.
 type Client struct {
-	baseURL        string
-	http           *http.Client
-	attemptTimeout time.Duration
-	totalTimeout   time.Duration
-	maxRetries     int
-	backoff        []time.Duration
+	baseURL string
+	http    *http.Client
 }
 
 var _ osvtool.Client = (*Client)(nil)
 
-// New создаёт HTTP-адаптер OSV.dev с настраиваемым адресом, таймаутами и политикой повторов.
+// New создаёт HTTP-адаптер OSV.dev с настраиваемым адресом.
 func New(cfg Config) *Client {
 	base := strings.TrimRight(cfg.BaseURL, "/")
 	if base == "" {
@@ -65,32 +49,7 @@ func New(cfg Config) *Client {
 	if hc == nil {
 		hc = &http.Client{}
 	}
-	attemptTimeout := cfg.AttemptTimeout
-	if attemptTimeout <= 0 {
-		attemptTimeout = DefaultAttemptTimeout
-	}
-	totalTimeout := cfg.TotalTimeout
-	if totalTimeout <= 0 {
-		totalTimeout = DefaultTotalTimeout
-	}
-	maxRetries := cfg.MaxRetries
-	if maxRetries == 0 {
-		maxRetries = DefaultMaxRetries
-	} else if maxRetries < 0 {
-		maxRetries = 0
-	}
-	backoff := cfg.Backoff
-	if len(backoff) == 0 {
-		backoff = []time.Duration{1 * time.Second, 2 * time.Second, 4 * time.Second}
-	}
-	return &Client{
-		baseURL:        base,
-		http:           hc,
-		attemptTimeout: attemptTimeout,
-		totalTimeout:   totalTimeout,
-		maxRetries:     maxRetries,
-		backoff:        append([]time.Duration(nil), backoff...),
-	}
+	return &Client{baseURL: base, http: hc}
 }
 
 type batchRequest struct {
@@ -124,8 +83,7 @@ type osvVuln struct {
 	FixedVersions []string `json:"fixed_versions"`
 }
 
-// Query отправляет компоненты в POST /v1/querybatch с общим пределом ожидания,
-// таймаутом каждой попытки и ограниченными повторами при временных сбоях.
+// Query отправляет компоненты в POST /v1/querybatch и преобразует найденные уязвимости в vuln.Finding.
 func (c *Client) Query(ctx context.Context, components []vuln.Component) ([]vuln.Finding, error) {
 	if len(components) == 0 {
 		return nil, nil
@@ -136,131 +94,54 @@ func (c *Client) Query(ctx context.Context, components []vuln.Component) ([]vuln
 		return nil, err
 	}
 
-	totalCtx, cancelTotal := context.WithTimeout(ctx, c.totalTimeout)
-	defer cancelTotal()
-
-	var lastErr error
-	for attempt := 0; attempt <= c.maxRetries; attempt++ {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		if totalCtx.Err() != nil {
-			return nil, wrapTotalTimeout(ctx, lastErr)
-		}
-
-		findings, retryable, err := c.doAttempt(totalCtx, ctx, reqBody, components)
-		if err == nil {
-			return findings, nil
-		}
-		if !retryable {
-			return nil, err
-		}
-		lastErr = err
-
-		if attempt == c.maxRetries {
-			break
-		}
-		if waitErr := waitBackoff(ctx, totalCtx, c.backoffFor(attempt)); waitErr != nil {
-			return nil, wrapTotalTimeout(ctx, lastErr)
-		}
-	}
-
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	return nil, lastErr
-}
-
-func (c *Client) doAttempt(totalCtx, parentCtx context.Context, reqBody []byte, components []vuln.Component) (findings []vuln.Finding, retryable bool, err error) {
-	attemptCtx, cancelAttempt := context.WithTimeout(totalCtx, c.attemptTimeout)
-	defer cancelAttempt()
-
-	req, err := http.NewRequestWithContext(attemptCtx, http.MethodPost, c.baseURL+"/v1/querybatch", bytes.NewReader(reqBody))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/v1/querybatch", bytes.NewReader(reqBody))
 	if err != nil {
-		return nil, false, fmt.Errorf("%w: %v", tool.ErrSourceUnavailable, err)
+		return nil, fmt.Errorf("%w: %v", tool.ErrSourceUnavailable, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		if parentCtx.Err() != nil {
-			return nil, false, parentCtx.Err()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
 		}
-		// Таймаут попытки или сетевой сбой считаются временной ошибкой и допускают повтор.
-		return nil, true, fmt.Errorf("%w: %v", tool.ErrSourceUnavailable, err)
+		return nil, fmt.Errorf("%w: %v", tool.ErrSourceUnavailable, err)
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if err != nil {
-		if parentCtx.Err() != nil {
-			return nil, false, parentCtx.Err()
-		}
-		return nil, true, fmt.Errorf("%w: %v", tool.ErrSourceUnavailable, err)
+		return nil, fmt.Errorf("%w: %v", tool.ErrSourceUnavailable, err)
 	}
 
-	retryable, err = validateHTTPResponse(resp)
+	if err := validateHTTPResponse(resp); err != nil {
+		return nil, err
+	}
+
+	findings, err := parseBatchResponse(body, components)
 	if err != nil {
-		return nil, retryable, err
+		return nil, err
 	}
-
-	findings, err = parseBatchResponse(body, components)
-	if err != nil {
-		return nil, false, err
-	}
-	c.enrichCompactFindings(totalCtx, findings)
-	return findings, false, nil
+	c.enrichCompactFindings(ctx, findings)
+	return findings, nil
 }
 
-func (c *Client) backoffFor(attempt int) time.Duration {
-	if attempt < len(c.backoff) {
-		return c.backoff[attempt]
-	}
-	return c.backoff[len(c.backoff)-1]
-}
-
-func waitBackoff(parentCtx, totalCtx context.Context, d time.Duration) error {
-	if d <= 0 {
-		return totalCtx.Err()
-	}
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-		return nil
-	case <-parentCtx.Done():
-		return parentCtx.Err()
-	case <-totalCtx.Done():
-		return totalCtx.Err()
-	}
-}
-
-func wrapTotalTimeout(parentCtx context.Context, lastErr error) error {
-	if parentCtx.Err() != nil {
-		return parentCtx.Err()
-	}
-	if lastErr != nil && errors.Is(lastErr, tool.ErrSourceUnavailable) {
-		return lastErr
-	}
-	return fmt.Errorf("%w: превышено общее время ожидания OSV", tool.ErrSourceUnavailable)
-}
-
-func validateHTTPResponse(resp *http.Response) (retryable bool, err error) {
+func validateHTTPResponse(resp *http.Response) error {
 	switch {
 	case resp.StatusCode == http.StatusOK:
 	case resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode >= 500 && resp.StatusCode <= 599):
-		return true, fmt.Errorf("%w: OSV вернул HTTP %d", tool.ErrSourceUnavailable, resp.StatusCode)
+		return fmt.Errorf("%w: OSV вернул HTTP %d", tool.ErrSourceUnavailable, resp.StatusCode)
 	default:
-		return false, fmt.Errorf("%w: OSV вернул HTTP %d", tool.ErrBadResponse, resp.StatusCode)
+		return fmt.Errorf("%w: OSV вернул HTTP %d", tool.ErrBadResponse, resp.StatusCode)
 	}
 
 	rawCT := resp.Header.Get("Content-Type")
 	mediaType, _, err := mime.ParseMediaType(rawCT)
 	if err != nil || mediaType != "application/json" {
-		return false, fmt.Errorf("%w: неожиданный Content-Type %q", tool.ErrBadResponse, rawCT)
+		return fmt.Errorf("%w: неожиданный Content-Type %q", tool.ErrBadResponse, rawCT)
 	}
-	return false, nil
+	return nil
 }
 
 func marshalBatchRequest(components []vuln.Component) ([]byte, error) {
@@ -337,8 +218,6 @@ type vulnDetails struct {
 	} `json:"affected"`
 }
 
-// enrichCompactFindings добирает aliases (CVE) и fixed_versions из GET /v1/vulns/{id},
-// когда /v1/querybatch вернул только идентификаторы (поведение реального api.osv.dev).
 func (c *Client) enrichCompactFindings(ctx context.Context, findings []vuln.Finding) {
 	for i := range findings {
 		f := &findings[i]
@@ -370,7 +249,7 @@ func (c *Client) enrichCompactFindings(ctx context.Context, findings []vuln.Find
 }
 
 func (c *Client) fetchVulnDetails(ctx context.Context, id string) (vulnDetails, bool) {
-	reqCtx, cancel := context.WithTimeout(ctx, c.attemptTimeout)
+	reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, c.baseURL+"/v1/vulns/"+url.PathEscape(id), nil)
