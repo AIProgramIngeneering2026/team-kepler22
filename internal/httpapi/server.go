@@ -76,6 +76,8 @@ func New(svc *service.Service, health HealthChecker, cfg Config) *Server {
 	s.mux.HandleFunc("/jobs/{id}", s.routeJobByID)
 	s.mux.HandleFunc("/jobs/{id}/cancel", s.routeJobCancel)
 	s.mux.HandleFunc("/health", s.routeHealth)
+	s.mux.HandleFunc("/livez", s.routeLivez)
+	s.mux.HandleFunc("/readyz", s.routeReadyz)
 	// Все остальные пути и неподдерживаемые методы получают единый JSON-формат ошибки.
 	s.mux.HandleFunc("/", s.handleFallback)
 
@@ -112,6 +114,22 @@ func (s *Server) routeHealth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.handleHealth(w, r)
+}
+
+func (s *Server) routeLivez(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, r, http.StatusMethodNotAllowed, CodeInvalidParams, "method not allowed", "")
+		return
+	}
+	s.handleLivez(w, r)
+}
+
+func (s *Server) routeReadyz(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, r, http.StatusMethodNotAllowed, CodeInvalidParams, "method not allowed", "")
+		return
+	}
+	s.handleReadyz(w, r)
 }
 
 // Handler возвращает готовый http.Handler со всеми middleware.
@@ -287,6 +305,28 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, healthResponse{Status: "ok", DB: "ok"})
+}
+
+func (s *Server) handleLivez(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, livenessResponse{Status: "alive"})
+}
+
+func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) {
+	if s.health != nil {
+		pingCtx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := s.health.Ping(pingCtx); err != nil {
+			s.log.Warn("readiness check failed",
+				"operation", "health.ready",
+				"request_id", RequestIDFromContext(r.Context()),
+				"outcome", "not_ready",
+				"err", err,
+			)
+			writeJSON(w, http.StatusServiceUnavailable, healthResponse{Status: "not_ready", DB: "unavailable"})
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, healthResponse{Status: "ready", DB: "ok"})
 }
 
 func (s *Server) handleFallback(w http.ResponseWriter, r *http.Request) {

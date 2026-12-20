@@ -108,8 +108,10 @@ func TestAPIMatchesOpenAPIContract(t *testing.T) {
 
 	env := newTestEnv(t, "", fakeOSV{}, true)
 
-	// 1. GET /health → 200
+	// 1. GET /health, /livez, /readyz → 200
 	validateCall(t, env, http.MethodGet, "/health", "", map[string]string{"X-API-Key": ""}, http.StatusOK)
+	validateCall(t, env, http.MethodGet, "/livez", "", map[string]string{"X-API-Key": ""}, http.StatusOK)
+	validateCall(t, env, http.MethodGet, "/readyz", "", map[string]string{"X-API-Key": ""}, http.StatusOK)
 
 	// 2. POST /jobs → 202, затем повтор с тем же Idempotency-Key → 200, затем конфликт → 409
 	bodyA := validSBOMBody("log4j-core", "2.14.1")
