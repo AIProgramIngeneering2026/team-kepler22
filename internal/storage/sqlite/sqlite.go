@@ -244,7 +244,7 @@ func (r *Repository) Get(ctx context.Context, id string) (*job.Job, error) {
 // ListByStatus возвращает все Job в указанном состоянии, отсортированные по id.
 func (r *Repository) ListByStatus(ctx context.Context, status job.Status) ([]*job.Job, error) {
 	rows, err := r.db.QueryContext(ctx, `
-SELECT j.id, j.status, j.sources_json, j.components_json, j.created_at, j.updated_at, j.finished_at, j.error_json,
+SELECT j.id, j.origin_request_id, j.status, j.sources_json, j.components_json, j.created_at, j.updated_at, j.finished_at, j.error_json,
        r.findings_json, r.skipped_json, r.missing_sources_json, r.data_date
 FROM jobs j
 LEFT JOIN job_reports r ON r.job_id = j.id
@@ -279,7 +279,7 @@ func (r *Repository) ClaimNext(ctx context.Context) (*job.Job, error) {
 	defer tx.Rollback()
 
 	row := tx.QueryRowContext(ctx, `
-SELECT j.id, j.status, j.sources_json, j.components_json, j.created_at, j.updated_at, j.finished_at, j.error_json,
+SELECT j.id, j.origin_request_id, j.status, j.sources_json, j.components_json, j.created_at, j.updated_at, j.finished_at, j.error_json,
        r.findings_json, r.skipped_json, r.missing_sources_json, r.data_date
 FROM jobs j
 LEFT JOIN job_reports r ON r.job_id = j.id
@@ -383,9 +383,10 @@ func insertJob(ctx context.Context, tx *sql.Tx, snap job.Snapshot) error {
 	}
 
 	_, err = tx.ExecContext(ctx, `
-INSERT INTO jobs (id, status, sources_json, components_json, created_at, updated_at, finished_at, error_json)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+INSERT INTO jobs (id, origin_request_id, status, sources_json, components_json, created_at, updated_at, finished_at, error_json)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		snap.ID,
+		snap.OriginRequestID,
 		string(snap.Status),
 		string(sourcesJSON),
 		string(componentsJSON),
@@ -463,7 +464,7 @@ func getJobTx(ctx context.Context, tx *sql.Tx, id string) (*job.Job, error) {
 
 func getJobQuery(ctx context.Context, q rowQuerier, id string) (*job.Job, error) {
 	row := q.QueryRowContext(ctx, `
-SELECT j.id, j.status, j.sources_json, j.components_json, j.created_at, j.updated_at, j.finished_at, j.error_json,
+SELECT j.id, j.origin_request_id, j.status, j.sources_json, j.components_json, j.created_at, j.updated_at, j.finished_at, j.error_json,
        r.findings_json, r.skipped_json, r.missing_sources_json, r.data_date
 FROM jobs j
 LEFT JOIN job_reports r ON r.job_id = j.id
@@ -482,21 +483,22 @@ type scanner interface {
 
 func scanJob(s scanner) (*job.Job, error) {
 	var (
-		id             string
-		status         string
-		sourcesJSON    string
-		componentsJSON string
-		createdRaw     string
-		updatedRaw     string
-		finishedRaw    sql.NullString
-		errJSON        sql.NullString
-		findingsJSON   sql.NullString
-		skippedJSON    sql.NullString
-		missingJSON    sql.NullString
-		dataDateRaw    sql.NullString
+		id              string
+		originRequestID string
+		status          string
+		sourcesJSON     string
+		componentsJSON  string
+		createdRaw      string
+		updatedRaw      string
+		finishedRaw     sql.NullString
+		errJSON         sql.NullString
+		findingsJSON    sql.NullString
+		skippedJSON     sql.NullString
+		missingJSON     sql.NullString
+		dataDateRaw     sql.NullString
 	)
 	if err := s.Scan(
-		&id, &status, &sourcesJSON, &componentsJSON,
+		&id, &originRequestID, &status, &sourcesJSON, &componentsJSON,
 		&createdRaw, &updatedRaw, &finishedRaw, &errJSON,
 		&findingsJSON, &skippedJSON, &missingJSON, &dataDateRaw,
 	); err != nil {
@@ -521,12 +523,13 @@ func scanJob(s scanner) (*job.Job, error) {
 	}
 
 	snap := job.Snapshot{
-		ID:         id,
-		Sources:    sources,
-		Components: components,
-		Status:     job.Status(status),
-		CreatedAt:  createdAt,
-		UpdatedAt:  updatedAt,
+		ID:              id,
+		OriginRequestID: originRequestID,
+		Sources:         sources,
+		Components:      components,
+		Status:          job.Status(status),
+		CreatedAt:       createdAt,
+		UpdatedAt:       updatedAt,
 	}
 
 	if finishedRaw.Valid {

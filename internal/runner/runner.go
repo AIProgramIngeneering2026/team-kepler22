@@ -120,7 +120,7 @@ func (r *Runner) work(ctx context.Context) {
 			continue
 		}
 		if !errors.Is(err, job.ErrNoPendingJob) {
-			r.log.Error("не удалось взять Job из хранилища", "err", err)
+			r.log.Error("failed to claim next job", "operation", "job.claim", "err", err)
 		}
 		r.idle(ctx)
 	}
@@ -144,7 +144,7 @@ func (r *Runner) process(ctx context.Context, j *job.Job) {
 	defer r.forget(j.ID())
 
 	if err := r.disp.Run(runCtx, j); err != nil {
-		r.log.Info("Job не запущен", "job_id", j.ID(), "err", err)
+		r.log.Info("job not started", "operation", "job.run", "job_id", j.ID(), "origin_request_id", j.OriginRequestID(), "err", err)
 	}
 	r.save(j)
 }
@@ -155,9 +155,9 @@ func (r *Runner) save(j *job.Job) {
 	switch {
 	case err == nil:
 	case errors.Is(err, job.ErrConflict):
-		r.log.Info("Job изменён снаружи, результат отброшен", "job_id", j.ID())
+		r.log.Info("job modified externally, result discarded", "operation", "job.save", "job_id", j.ID(), "origin_request_id", j.OriginRequestID(), "outcome", "conflict")
 	default:
-		r.log.Error("не удалось сохранить Job", "job_id", j.ID(), "err", err)
+		r.log.Error("failed to save job", "operation", "job.save", "job_id", j.ID(), "origin_request_id", j.OriginRequestID(), "outcome", "error", "err", err)
 	}
 }
 
