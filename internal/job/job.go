@@ -108,16 +108,17 @@ func (r Report) clone() Report {
 
 // Job это одна проверка SBOM. Состояние меняется только методами, которые проверяют переход.
 type Job struct {
-	mu         sync.RWMutex
-	id         string
-	sources    []string
-	components []vuln.Component
-	status     Status
-	createdAt  time.Time
-	updatedAt  time.Time
-	finishedAt *time.Time
-	report     *Report
-	err        *Error
+	mu              sync.RWMutex
+	id              string
+	originRequestID string
+	sources         []string
+	components      []vuln.Component
+	status          Status
+	createdAt       time.Time
+	updatedAt       time.Time
+	finishedAt      *time.Time
+	report          *Report
+	err             *Error
 }
 
 func New(id string, sources []string, components []vuln.Component) (*Job, error) {
@@ -186,6 +187,18 @@ func (j *Job) transition(to Status, apply func()) error {
 
 func (j *Job) ID() string { return j.id }
 
+func (j *Job) OriginRequestID() string {
+	j.mu.RLock()
+	defer j.mu.RUnlock()
+	return j.originRequestID
+}
+
+func (j *Job) SetOriginRequestID(reqID string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.originRequestID = reqID
+}
+
 func (j *Job) Status() Status {
 	j.mu.RLock()
 	defer j.mu.RUnlock()
@@ -202,27 +215,29 @@ func (j *Job) Components() []vuln.Component {
 
 // Snapshot это независимая копия Job для чтения и хранения.
 type Snapshot struct {
-	ID         string
-	Sources    []string
-	Components []vuln.Component
-	Status     Status
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	FinishedAt *time.Time
-	Report     *Report
-	Error      *Error
+	ID              string
+	OriginRequestID string
+	Sources         []string
+	Components      []vuln.Component
+	Status          Status
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	FinishedAt      *time.Time
+	Report          *Report
+	Error           *Error
 }
 
 func (j *Job) Snapshot() Snapshot {
 	j.mu.RLock()
 	defer j.mu.RUnlock()
 	s := Snapshot{
-		ID:         j.id,
-		Sources:    j.Sources(),
-		Components: j.Components(),
-		Status:     j.status,
-		CreatedAt:  j.createdAt,
-		UpdatedAt:  j.updatedAt,
+		ID:              j.id,
+		OriginRequestID: j.originRequestID,
+		Sources:         j.Sources(),
+		Components:      j.Components(),
+		Status:          j.status,
+		CreatedAt:       j.createdAt,
+		UpdatedAt:       j.updatedAt,
 	}
 	if j.finishedAt != nil {
 		t := *j.finishedAt
@@ -266,12 +281,13 @@ func Restore(s Snapshot) (*Job, error) {
 		return nil, fmt.Errorf("%w: данные не соответствуют состоянию %s", ErrInvalidJob, s.Status)
 	}
 	j := &Job{
-		id:         s.ID,
-		sources:    append([]string(nil), s.Sources...),
-		components: append([]vuln.Component(nil), s.Components...),
-		status:     s.Status,
-		createdAt:  s.CreatedAt,
-		updatedAt:  s.UpdatedAt,
+		id:              s.ID,
+		originRequestID: s.OriginRequestID,
+		sources:         append([]string(nil), s.Sources...),
+		components:      append([]vuln.Component(nil), s.Components...),
+		status:          s.Status,
+		createdAt:       s.CreatedAt,
+		updatedAt:       s.UpdatedAt,
 	}
 	if s.FinishedAt != nil {
 		t := *s.FinishedAt
