@@ -1,10 +1,5 @@
-<<<<<<< Updated upstream
-// Команда vulntriage запускает HTTP-сервис VulnTriage с хранилищем SQLite, фоновыми обработчиками
-// и HTTP-адаптерами к OSV.dev, CISA KEV и FIRST EPSS.
-=======
 // Команда vulntriage запускает HTTP-сервис VulnTriage с хранилищем PostgreSQL (или SQLite),
 // фоновыми обработчиками и HTTP-адаптерами к OSV.dev, CISA KEV и FIRST EPSS.
->>>>>>> Stashed changes
 package main
 
 import (

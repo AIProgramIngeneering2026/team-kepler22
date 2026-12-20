@@ -123,13 +123,6 @@ go run ./cmd/migrate-sqlite-to-pg -sqlite vulntriage.db -pg "postgres://vulntria
 * `VULNTRIAGE_OSV_URL` — базовый URL внешнего API OSV.dev (по умолчанию `https://api.osv.dev`).
 * `VULNTRIAGE_KEV_URL` — URL каталога CISA KEV (по умолчанию официальный JSON CISA).
 * `VULNTRIAGE_EPSS_URL` — базовый URL API FIRST EPSS (по умолчанию `https://api.first.org`).
-<<<<<<< Updated upstream
-
-
-Интеграционные и контрактные тесты запускаются одной командой `go test ./...` против локальных fake-серверов без доступа в интернет и без учётных данных поставщиков.
-=======
->>>>>>> Stashed changes
-
 
 Интеграционные и контрактные тесты запускаются одной командой `go test ./...` против локальных fake-серверов без доступа в интернет и без учётных данных поставщиков. Для прогона тестов PostgreSQL задайте `VULNTRIAGE_TEST_PG_DSN`.
 
