@@ -43,7 +43,7 @@ func (s *Server) withRecover(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if p := recover(); p != nil {
-				s.log.Error("паника в HTTP-обработчике",
+				s.log.Error("panic in http handler",
 					"request_id", RequestIDFromContext(r.Context()),
 					"method", r.Method,
 					"path", r.URL.Path,
@@ -60,6 +60,13 @@ func (s *Server) requireAPIKey(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		got := r.Header.Get("X-API-Key")
 		if s.apiKey == "" || subtle.ConstantTimeCompare([]byte(got), []byte(s.apiKey)) != 1 {
+			s.log.Warn("request unauthorized",
+				"operation", "auth.check",
+				"request_id", RequestIDFromContext(r.Context()),
+				"method", r.Method,
+				"path", r.URL.Path,
+				"outcome", "unauthorized",
+			)
 			writeError(w, r, http.StatusUnauthorized, CodeUnauthorized, "missing or invalid X-API-Key", "")
 			return
 		}

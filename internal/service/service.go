@@ -71,6 +71,7 @@ func reject(p Problem, field string) error { return &RequestError{Problem: p, Fi
 type Request struct {
 	Components []vuln.Component
 	Sources    []string // nil значит все зарегистрированные источники
+	RequestID  string   // correlation ID запроса создания Job
 }
 
 // Scheduler выполняет Job в фоне.
@@ -134,7 +135,12 @@ func (s *Service) buildJob(req Request) (*job.Job, error) {
 	if err != nil {
 		return nil, err
 	}
-	return job.New(s.newID(), sources, req.Components)
+	j, err := job.New(s.newID(), sources, req.Components)
+	if err != nil {
+		return nil, err
+	}
+	j.SetOriginRequestID(req.RequestID)
+	return j, nil
 }
 
 func (s *Service) Get(ctx context.Context, id string) (*job.Job, error) {
