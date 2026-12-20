@@ -82,23 +82,49 @@ go tool cover "-func=coverage.out"
 
 ## Запуск
 
-Локальный запуск HTTP API на SQLite (миграции применяются автоматически):
+### Запуск через Docker Compose (PostgreSQL + приложение)
 
+Скопируйте пример конфигурации (при желании отредактируйте значения в `.env`) и поднимите сервис вместе с PostgreSQL одной командой:
+
+```bash
+cp .env.example .env
+docker compose up -d --build
 ```
+
+Проверка состояния сервиса:
+* `GET /livez` — liveness-проба (`200 OK`, не зависит от временной недоступности БД): `curl -i http://localhost:8080/livez`
+* `GET /readyz` — readiness-проба (`200 OK` при доступной БД, `503 Service Unavailable` если БД остановлена): `curl -i http://localhost:8080/readyz`
+
+Остановка сервиса:
+
+```bash
+docker compose down
+```
+
+### Локальный запуск без Docker (SQLite или PostgreSQL)
+
+Миграции применяются автоматически при старте. Если задана `VULNTRIAGE_DATABASE_URL`, используется PostgreSQL, иначе SQLite (`VULNTRIAGE_DB_PATH`):
+
+```bash
 VULNTRIAGE_API_KEY=dev-secret go run ./cmd/vulntriage
+```
+
+Перенос существующих Job из SQLite в PostgreSQL:
+
+```bash
+go run ./cmd/migrate-sqlite-to-pg -sqlite vulntriage.db -pg "postgres://vulntriage:vulntriage@localhost:5432/vulntriage?sslmode=disable"
 ```
 
 Переменные окружения:
 * `VULNTRIAGE_API_KEY` — обязательный ключ доступа для заголовка `X-API-Key` (ADR-0003).
-* `VULNTRIAGE_DB_PATH` — путь к файлу SQLite (по умолчанию `vulntriage.db`).
+* `VULNTRIAGE_DATABASE_URL` — DSN PostgreSQL (приоритетный вариант хранения).
+* `VULNTRIAGE_DB_PATH` — путь к файлу SQLite, если `VULNTRIAGE_DATABASE_URL` не задан (по умолчанию `vulntriage.db`).
 * `VULNTRIAGE_ADDR` — адрес прослушивания (по умолчанию `:8080`).
 * `VULNTRIAGE_OSV_URL` — базовый URL внешнего API OSV.dev (по умолчанию `https://api.osv.dev`).
 * `VULNTRIAGE_KEV_URL` — URL каталога CISA KEV (по умолчанию официальный JSON CISA).
 * `VULNTRIAGE_EPSS_URL` — базовый URL API FIRST EPSS (по умолчанию `https://api.first.org`).
 
-Интеграционные и контрактные тесты запускаются одной командой `go test ./...` против локальных fake-серверов без доступа в интернет и без учётных данных поставщиков.
-
-Целевой вариант с PostgreSQL и `docker compose up` появится на следующих практиках.
+Интеграционные и контрактные тесты запускаются одной командой `go test ./...` против локальных fake-серверов без доступа в интернет и без учётных данных поставщиков. Для прогона тестов PostgreSQL задайте `VULNTRIAGE_TEST_PG_DSN`.
 
 ## Документы
 

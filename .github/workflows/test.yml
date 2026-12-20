@@ -8,6 +8,20 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: vulntriage
+          POSTGRES_PASSWORD: vulntriage
+          POSTGRES_DB: vulntriage_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -16,6 +30,8 @@ jobs:
       - name: Vet
         run: go vet ./...
       - name: Run tests with race detector, shuffle and coverage
+        env:
+          VULNTRIAGE_TEST_PG_DSN: postgres://vulntriage:vulntriage@localhost:5432/vulntriage_test?sslmode=disable
         run: go test -race -shuffle=on -coverpkg=./internal/... -coverprofile=coverage.out ./...
       - name: Check coverage threshold (>= 80%)
         run: |

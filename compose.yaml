@@ -1,0 +1,34 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-vulntriage}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vulntriage}
+      POSTGRES_DB: ${POSTGRES_DB:-vulntriage}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vulntriage} -d ${POSTGRES_DB:-vulntriage}"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      VULNTRIAGE_ADDR: ":8080"
+      VULNTRIAGE_API_KEY: ${VULNTRIAGE_API_KEY:-dev-local-api-key}
+      VULNTRIAGE_DATABASE_URL: postgres://${POSTGRES_USER:-vulntriage}:${POSTGRES_PASSWORD:-vulntriage}@db:5432/${POSTGRES_DB:-vulntriage}?sslmode=disable
+      VULNTRIAGE_OSV_URL: ${VULNTRIAGE_OSV_URL:-https://api.osv.dev}
+      VULNTRIAGE_KEV_URL: ${VULNTRIAGE_KEV_URL:-https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json}
+      VULNTRIAGE_EPSS_URL: ${VULNTRIAGE_EPSS_URL:-https://api.first.org}
+    ports:
+      - "${APP_PORT:-8080}:8080"
+
+volumes:
+  pgdata:
