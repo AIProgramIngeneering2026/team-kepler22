@@ -145,16 +145,36 @@ func (s *Server) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 
 	req, parseErr := parseCreateJobRequest(rawBody)
 	if parseErr != nil {
+		s.log.Warn("job create rejected",
+			"operation", "job.create",
+			"request_id", RequestIDFromContext(r.Context()),
+			"outcome", "invalid_params",
+			"field", parseErr.field,
+		)
 		writeError(w, r, http.StatusBadRequest, CodeInvalidParams, parseErr.message, parseErr.field)
 		return
 	}
+	reqID := RequestIDFromContext(r.Context())
+	req.RequestID = reqID
 
 	if idemKey == "" {
 		j, err := s.svc.Submit(r.Context(), req)
 		if err != nil {
+			s.log.Warn("job create failed",
+				"operation", "job.create",
+				"request_id", reqID,
+				"outcome", "error",
+			)
 			s.writeCoreError(w, r, err)
 			return
 		}
+		s.log.Info("job created",
+			"operation", "job.create",
+			"request_id", reqID,
+			"job_id", j.ID(),
+			"status", string(j.Status()),
+			"outcome", "created",
+		)
 		writeJSON(w, http.StatusAccepted, toJobResponse(j))
 		return
 	}
@@ -164,32 +184,66 @@ func (s *Server) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 
 	j, reused, err := s.svc.SubmitIdempotent(r.Context(), req, idemKey, reqHash, s.ttl)
 	if err != nil {
+		s.log.Warn("job create idempotent failed",
+			"operation", "job.create",
+			"request_id", reqID,
+			"outcome", "error",
+		)
 		s.writeCoreError(w, r, err)
 		return
 	}
 	status := http.StatusAccepted
+	outcome := "created"
 	if reused {
 		status = http.StatusOK
+		outcome = "reused"
 	}
+	s.log.Info("job created",
+		"operation", "job.create",
+		"request_id", reqID,
+		"job_id", j.ID(),
+		"status", string(j.Status()),
+		"outcome", outcome,
+	)
 	writeJSON(w, status, toJobResponse(j))
 }
 
 func (s *Server) handleGetJob(w http.ResponseWriter, r *http.Request) {
+	reqID := RequestIDFromContext(r.Context())
 	id := r.PathValue("id")
 	if !isValidUUID(id) {
+		s.log.Warn("job get invalid id",
+			"operation", "job.get",
+			"request_id", reqID,
+			"outcome", "invalid_params",
+		)
 		writeError(w, r, http.StatusBadRequest, CodeInvalidParams, "job id must be a valid UUID", "id")
 		return
 	}
 
 	j, err := s.svc.Get(r.Context(), id)
 	if err != nil {
+		s.log.Warn("job get failed",
+			"operation", "job.get",
+			"request_id", reqID,
+			"job_id", id,
+			"outcome", "error",
+		)
 		s.writeCoreError(w, r, err)
 		return
 	}
+	s.log.Info("job fetched",
+		"operation", "job.get",
+		"request_id", reqID,
+		"job_id", j.ID(),
+		"status", string(j.Status()),
+		"outcome", "ok",
+	)
 	writeJSON(w, http.StatusOK, toJobResponse(j))
 }
 
 func (s *Server) handleCancelJob(w http.ResponseWriter, r *http.Request) {
+	reqID := RequestIDFromContext(r.Context())
 	id := r.PathValue("id")
 	if !isValidUUID(id) {
 		writeError(w, r, http.StatusBadRequest, CodeInvalidParams, "job id must be a valid UUID", "id")
@@ -198,16 +252,36 @@ func (s *Server) handleCancelJob(w http.ResponseWriter, r *http.Request) {
 
 	j, err := s.svc.Cancel(r.Context(), id)
 	if err != nil {
+		s.log.Warn("job cancel failed",
+			"operation", "job.cancel",
+			"request_id", reqID,
+			"job_id", id,
+			"outcome", "error",
+		)
 		s.writeCoreError(w, r, err)
 		return
 	}
+	s.log.Info("job cancelled",
+		"operation", "job.cancel",
+		"request_id", reqID,
+		"job_id", j.ID(),
+		"status", string(j.Status()),
+		"outcome", "cancelled",
+	)
 	writeJSON(w, http.StatusOK, toJobResponse(j))
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if s.health != nil {
-		if err := s.health.Ping(r.Context()); err != nil {
-			s.log.Warn("проверка базы данных не пройдена", "err", err)
+		pingCtx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := s.health.Ping(pingCtx); err != nil {
+			s.log.Warn("health check failed",
+				"operation", "health.check",
+				"request_id", RequestIDFromContext(r.Context()),
+				"outcome", "unavailable",
+				"err", err,
+			)
 			writeJSON(w, http.StatusServiceUnavailable, healthResponse{Status: "degraded", DB: "unavailable"})
 			return
 		}

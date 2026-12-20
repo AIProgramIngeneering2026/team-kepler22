@@ -81,7 +81,7 @@ func (s *Server) writeCoreError(w http.ResponseWriter, r *http.Request, err erro
 	case errors.Is(err, service.ErrIdempotencyConflict):
 		writeError(w, r, http.StatusConflict, CodeIdempotencyConflict, "Idempotency-Key was already used with a different request body", "Idempotency-Key")
 	default:
-		s.log.Error("внутренняя ошибка при обработке запроса",
+		s.log.Error("internal error handling request",
 			"request_id", RequestIDFromContext(r.Context()),
 			"method", r.Method,
 			"path", r.URL.Path,

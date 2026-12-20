@@ -40,7 +40,17 @@ func (d *Dispatcher) Run(ctx context.Context, j *job.Job) error {
 	if s := j.Status(); s != job.Running {
 		return fmt.Errorf("%w: job %s в состоянии %s", ErrNotRunning, j.ID(), s)
 	}
-	r := &run{d: d, ctx: ctx, job: j, log: d.log.With("job_id", j.ID())}
+	r := &run{
+		d:   d,
+		ctx: ctx,
+		job: j,
+		log: d.log.With(
+			"operation", "job.run",
+			"job_id", j.ID(),
+			"origin_request_id", j.OriginRequestID(),
+		),
+	}
+	r.log.Info("job started", "status", job.Running)
 	finders, enrichers, ok := r.splitByRole()
 	if ok && r.runFinders(finders) && r.runEnrichers(enrichers) {
 		r.finish()
@@ -95,7 +105,7 @@ func (r *run) runEnrichers(enrichers []tool.Tool) bool {
 		switch {
 		case err == nil:
 		case errors.Is(err, tool.ErrSourceUnavailable), errors.Is(err, tool.ErrBadResponse):
-			r.log.Warn("источник не ответил, отчёт будет неполным", "tool", t.Name(), "err", err)
+			r.log.Warn("enricher unavailable, report will be partial", "tool", t.Name(), "err", err)
 			r.report.MissingSources = append(r.report.MissingSources, t.Name())
 			continue
 		default:
@@ -132,7 +142,7 @@ func (r *run) onError(t tool.Tool, err error) {
 	case errors.Is(err, tool.ErrBadResponse):
 		r.fail(job.Error{Code: job.BadSourceResponse, Source: t.Name(), Message: err.Error()})
 	default:
-		r.log.Error("ошибка в Tool", "tool", t.Name(), "err", err)
+		r.log.Error("tool error", "tool", t.Name(), "err", err)
 		r.fail(job.Error{Code: job.InternalError, Source: t.Name(), Message: "внутренняя ошибка"})
 	}
 }
@@ -143,7 +153,7 @@ func (r *run) onCancel() {
 		r.fail(job.Error{Code: job.Interrupted, Message: "работа прервана"})
 		return
 	}
-	r.log.Info("Job отменён, результат отброшен", "status", r.job.Status())
+	r.log.Info("job cancelled, result discarded", "status", r.job.Status())
 }
 
 func (r *run) fail(e job.Error) {
@@ -154,11 +164,20 @@ func (r *run) fail(e job.Error) {
 func (r *run) apply(err error) {
 	switch {
 	case err == nil:
-		r.log.Info("Job завершён", "status", r.job.Status())
+		snap := r.job.Snapshot()
+		if snap.Error != nil {
+			r.log.Warn("job finished",
+				"outcome", string(snap.Status),
+				"error_code", string(snap.Error.Code),
+				"error_source", snap.Error.Source,
+			)
+			return
+		}
+		r.log.Info("job finished", "outcome", string(snap.Status))
 	case errors.Is(err, job.ErrInvalidTransition):
-		r.log.Info("переход отклонён, результат отброшен", "err", err)
+		r.log.Info("transition rejected, result discarded", "outcome", "rejected", "err", err)
 	default:
-		r.log.Error("не удалось завершить Job", "err", err)
+		r.log.Error("failed to finish job", "outcome", "error", "err", err)
 	}
 }
 
