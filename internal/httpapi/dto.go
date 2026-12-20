@@ -191,6 +191,10 @@ type healthResponse struct {
 	DB     string `json:"db"`
 }
 
+type livenessResponse struct {
+	Status string `json:"status"`
+}
+
 func toJobResponse(j *job.Job) jobResponse {
 	s := j.Snapshot()
 	sources := s.Sources
