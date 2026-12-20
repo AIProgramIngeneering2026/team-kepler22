@@ -189,6 +189,42 @@ paths:
               schema:
                 $ref: '#/components/schemas/Health'
 
+  /livez:
+    get:
+      operationId: livez
+      tags: [service]
+      summary: Liveness-проба сервиса
+      description: Показывает, что HTTP-процесс жив. Не зависит от временной недоступности БД. Ключ API не нужен.
+      security: []
+      responses:
+        '200':
+          description: Процесс жив
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Liveness'
+
+  /readyz:
+    get:
+      operationId: readyz
+      tags: [service]
+      summary: Readiness-проба сервиса
+      description: Показывает готовность принимать работу. Возвращает 503, если обязательная БД недоступна. Ключ API не нужен.
+      security: []
+      responses:
+        '200':
+          description: Сервис и БД готовы к приёму запросов
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Readiness'
+        '503':
+          description: Обязательная БД недоступна
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Readiness'
+
 components:
   securitySchemes:
     ApiKey:
@@ -433,6 +469,25 @@ components:
         status:
           type: string
           enum: [ok, degraded]
+        db:
+          type: string
+          enum: [ok, unavailable]
+
+    Liveness:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [alive]
+
+    Readiness:
+      type: object
+      required: [status, db]
+      properties:
+        status:
+          type: string
+          enum: [ready, not_ready]
         db:
           type: string
           enum: [ok, unavailable]
