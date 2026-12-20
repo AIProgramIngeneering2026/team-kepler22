@@ -125,6 +125,7 @@ go run ./cmd/migrate-sqlite-to-pg -sqlite vulntriage.db -pg "postgres://vulntria
 * `VULNTRIAGE_EPSS_URL` — базовый URL API FIRST EPSS (по умолчанию `https://api.first.org`).
 <<<<<<< Updated upstream
 
+
 Интеграционные и контрактные тесты запускаются одной командой `go test ./...` против локальных fake-серверов без доступа в интернет и без учётных данных поставщиков.
 =======
 >>>>>>> Stashed changes
