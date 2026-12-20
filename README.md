@@ -129,6 +129,7 @@ go run ./cmd/migrate-sqlite-to-pg -sqlite vulntriage.db -pg "postgres://vulntria
 =======
 >>>>>>> Stashed changes
 
+
 Интеграционные и контрактные тесты запускаются одной командой `go test ./...` против локальных fake-серверов без доступа в интернет и без учётных данных поставщиков. Для прогона тестов PostgreSQL задайте `VULNTRIAGE_TEST_PG_DSN`.
 
 ## Документы
