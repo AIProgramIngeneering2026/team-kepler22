@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/AIProgramIngeneering2026/team-kepler22/internal/advice"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/job"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/registry"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/service"
+	"github.com/AIProgramIngeneering2026/team-kepler22/internal/tool"
 )
 
 // Коды ошибок API из docs/api/openapi.yaml (схема Error).
@@ -20,6 +22,10 @@ const (
 	CodeIdempotencyConflict = "idempotency_conflict"
 	CodeJobNotFound         = "job_not_found"
 	CodeInvalidTransition   = "invalid_transition"
+	CodeAdviceNotFound      = "advice_not_found"
+	CodeDecisionConflict    = "decision_conflict"
+	CodeAdvisorUnavailable  = "advisor_unavailable"
+	CodeAdvisorBadResponse  = "advisor_bad_response"
 	CodeInternalError       = "internal_error"
 )
 
@@ -69,17 +75,31 @@ func (s *Server) writeCoreError(w http.ResponseWriter, r *http.Request, err erro
 		return
 	}
 
+	var decErr *advice.DecisionInputError
+	if errors.As(err, &decErr) {
+		writeError(w, r, http.StatusBadRequest, CodeInvalidParams, decErr.Message, decErr.Field)
+		return
+	}
+
 	switch {
-	case errors.Is(err, service.ErrInvalidParams):
+	case errors.Is(err, service.ErrInvalidParams), errors.Is(err, advice.ErrInvalidDecision):
 		writeError(w, r, http.StatusBadRequest, CodeInvalidParams, "invalid request parameters", "")
 	case errors.Is(err, registry.ErrUnknownTool):
 		writeError(w, r, http.StatusBadRequest, CodeUnknownTool, "requested source is not registered", "sources")
 	case errors.Is(err, job.ErrNotFound):
 		writeError(w, r, http.StatusNotFound, CodeJobNotFound, "job not found", "")
+	case errors.Is(err, advice.ErrAdviceNotFound):
+		writeError(w, r, http.StatusNotFound, CodeAdviceNotFound, "advice proposal not found", "")
 	case errors.Is(err, job.ErrInvalidTransition):
-		writeError(w, r, http.StatusConflict, CodeInvalidTransition, "job is already in a terminal state", "")
+		writeError(w, r, http.StatusConflict, CodeInvalidTransition, "job state does not allow this operation", "")
+	case errors.Is(err, advice.ErrDecisionConflict):
+		writeError(w, r, http.StatusConflict, CodeDecisionConflict, "decision for this proposal is already finalized with different values", "")
 	case errors.Is(err, service.ErrIdempotencyConflict):
 		writeError(w, r, http.StatusConflict, CodeIdempotencyConflict, "Idempotency-Key was already used with a different request body", "Idempotency-Key")
+	case errors.Is(err, tool.ErrAdvisorUnavailable):
+		writeError(w, r, http.StatusServiceUnavailable, CodeAdvisorUnavailable, "advisor is temporarily unavailable or timed out", "")
+	case errors.Is(err, tool.ErrAdvisorBadResponse):
+		writeError(w, r, http.StatusBadGateway, CodeAdvisorBadResponse, "advisor returned an invalid proposal", "")
 	default:
 		s.log.Error("internal error handling request",
 			"request_id", RequestIDFromContext(r.Context()),
