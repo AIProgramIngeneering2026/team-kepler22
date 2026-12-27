@@ -101,6 +101,35 @@ docker compose up -d --build
 docker compose down
 ```
 
+### Демонстрация агента-советника (mock-агент без LLM и ключей)
+
+Агент-советник (`mock-advisor`) подключен по умолчанию. После запуска сервиса (`docker compose up -d --build` или `VULNTRIAGE_API_KEY=dev-local-api-key go run ./cmd/vulntriage`) выполните:
+
+```bash
+# 1. Создать Job и дождаться завершения (done / partial / failed)
+JOB_ID=$(curl -s -X POST http://localhost:8080/jobs \
+  -H "X-API-Key: dev-local-api-key" \
+  -H "Content-Type: application/json" \
+  -d '{"sbom":{"bomFormat":"CycloneDX","specVersion":"1.5","components":[{"name":"log4j-core","version":"2.14.1","purl":"pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"}]}}' \
+  | grep -o '"id":"[^"]*"' | head -n1 | cut -d'"' -f4)
+
+# 2. Запросить предложение агента по завершённому Job
+PROPOSAL_ID=$(curl -s -X POST "http://localhost:8080/jobs/${JOB_ID}/advice" \
+  -H "X-API-Key: dev-local-api-key" \
+  -H "X-Request-ID: demo-advise-1" \
+  | grep -o '"id":"[^"]*"' | head -n1 | cut -d'"' -f4)
+
+# 3. Принять или отклонить предложение с обязательным комментарием
+curl -i -X POST "http://localhost:8080/jobs/${JOB_ID}/advice/${PROPOSAL_ID}/decision" \
+  -H "X-API-Key: dev-local-api-key" \
+  -H "X-Request-ID: demo-decide-2" \
+  -H "Content-Type: application/json" \
+  -d '{"decision":"accepted","comment":"Выпускаем обновление log4j-core в ближайшем хотфиксе"}'
+
+# 4. Прочитать сохранённый совет и решение (в том числе после перезапуска)
+curl -i -H "X-API-Key: dev-local-api-key" "http://localhost:8080/jobs/${JOB_ID}/advice"
+```
+
 ### Локальный запуск без Docker (SQLite или PostgreSQL)
 
 Миграции применяются автоматически при старте. Если задана `VULNTRIAGE_DATABASE_URL`, используется PostgreSQL, иначе SQLite (`VULNTRIAGE_DB_PATH`):
