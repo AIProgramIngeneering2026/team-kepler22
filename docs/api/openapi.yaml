@@ -168,6 +168,139 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /jobs/{id}/advice:
+    post:
+      operationId: requestJobAdvice
+      tags: [jobs]
+      summary: Запросить совет агента по завершённому Job
+      description: |
+        Вызывает агента-советника (Tool) по ограниченной сводке завершённого Job, проверяет ответ и сохраняет
+        предложение со статусом pending_decision. Повтор возвращает уже сохранённое предложение (200).
+        Не меняет исход Job и не запускает внешние источники повторно.
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+      responses:
+        '201':
+          description: Предложение создано и ожидает решения оператора
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdviceResponse'
+        '200':
+          description: Для этого Job предложение уже существует
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdviceResponse'
+        '400':
+          $ref: '#/components/responses/InvalidId'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/JobNotFound'
+        '409':
+          description: invalid_transition, Job ещё не завершён (created или running).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '502':
+          description: advisor_bad_response, ответ агента не прошёл проверку контракта.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: advisor_unavailable, агент не ответил вовремя или недоступен.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      operationId: getJobAdvice
+      tags: [jobs]
+      summary: Получить предложение агента и решение оператора по Job
+      description: Возвращает сохранённые предложение и решение. Анализ не запускает.
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+      responses:
+        '200':
+          description: Текущее состояние рекомендации по Job (proposal может быть null)
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdviceResponse'
+        '400':
+          $ref: '#/components/responses/InvalidId'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/JobNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /jobs/{id}/advice/{proposal_id}/decision:
+    post:
+      operationId: decideJobAdvice
+      tags: [jobs]
+      summary: Записать решение оператора по предложению
+      description: |
+        Фиксирует окончательное решение оператора (accepted или rejected) и обязательный непустой комментарий
+        с серверным временем. Повтор с тем же выбором и комментарием возвращает прежнюю запись (200).
+        Изменение выбора или комментария возвращает 409 decision_conflict.
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+        - $ref: '#/components/parameters/ProposalId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecisionRequest'
+      responses:
+        '200':
+          description: Решение сохранено (или возвращено прежнее при идемпотентном повторе)
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdviceResponse'
+        '400':
+          description: invalid_params (неверный UUID, невалидный decision или пустой comment)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: job_not_found или advice_not_found (предложение не найдено)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: decision_conflict (решение уже принято с другим выбором или комментарием)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /health:
     get:
       operationId: health
@@ -245,6 +378,13 @@ components:
         maxLength: 128
     JobId:
       name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ProposalId:
+      name: proposal_id
       in: path
       required: true
       schema:
@@ -492,6 +632,103 @@ components:
           type: string
           enum: [ok, unavailable]
 
+    AdviceEvidence:
+      type: object
+      required: [field, value]
+      properties:
+        field:
+          type: string
+          minLength: 1
+        value:
+          type: string
+          minLength: 1
+
+    Proposal:
+      type: object
+      required: [id, job_id, status, action, reason, evidence, confidence, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        job_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [pending_decision, accepted, rejected]
+        action:
+          type: string
+          enum:
+            - escalate_urgent_patch
+            - schedule_remediation
+            - verify_clean_result
+            - check_external_source
+            - manual_triage
+        reason:
+          type: string
+          minLength: 1
+        evidence:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/AdviceEvidence'
+        confidence:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+        created_at:
+          type: string
+          format: date-time
+
+    OperatorDecision:
+      type: object
+      required: [proposal_id, job_id, decision, comment, decided_at]
+      properties:
+        proposal_id:
+          type: string
+          format: uuid
+        job_id:
+          type: string
+          format: uuid
+        decision:
+          type: string
+          enum: [accepted, rejected]
+        comment:
+          type: string
+          minLength: 1
+        decided_at:
+          type: string
+          format: date-time
+
+    AdviceResponse:
+      type: object
+      required: [job_id, proposal, decision]
+      properties:
+        job_id:
+          type: string
+          format: uuid
+        proposal:
+          allOf:
+            - $ref: '#/components/schemas/Proposal'
+          nullable: true
+        decision:
+          allOf:
+            - $ref: '#/components/schemas/OperatorDecision'
+          nullable: true
+
+    DecisionRequest:
+      type: object
+      additionalProperties: false
+      required: [decision, comment]
+      properties:
+        decision:
+          type: string
+          enum: [accepted, rejected]
+        comment:
+          type: string
+          minLength: 1
+
     Error:
       type: object
       required: [error]
@@ -510,6 +747,10 @@ components:
                 - idempotency_conflict
                 - job_not_found
                 - invalid_transition
+                - advice_not_found
+                - decision_conflict
+                - advisor_unavailable
+                - advisor_bad_response
                 - internal_error
             message:
               type: string
