@@ -144,7 +144,21 @@ func TestAPIMatchesOpenAPIContract(t *testing.T) {
 	validateCall(t, env, http.MethodPost, "/jobs", `{"sbom":{"bomFormat":"CycloneDX","specVersion":"1.5","components":[{"name":"a"}]},"sources":["osv","nvd"]}`, nil, http.StatusBadRequest)
 	validateCall(t, env, http.MethodPost, "/jobs", bodyA, map[string]string{"X-API-Key": ""}, http.StatusUnauthorized)
 
-	// 6. GET /health при недоступной БД → 503
+	// 6. Агент-советник и решение оператора (практика 8): GET (null) → POST (201, 200) → decision (200, 409)
+	validateCall(t, env, http.MethodGet, "/jobs/"+created.ID+"/advice", "", nil, http.StatusOK)
+	advBytes := validateCall(t, env, http.MethodPost, "/jobs/"+created.ID+"/advice", "", nil, http.StatusCreated)
+	validateCall(t, env, http.MethodPost, "/jobs/"+created.ID+"/advice", "", nil, http.StatusOK)
+	var advObj struct {
+		Proposal struct {
+			ID string `json:"id"`
+		} `json:"proposal"`
+	}
+	_ = json.Unmarshal(advBytes, &advObj)
+	decURL := "/jobs/" + created.ID + "/advice/" + advObj.Proposal.ID + "/decision"
+	validateCall(t, env, http.MethodPost, decURL, `{"decision":"accepted","comment":"Выпускаю патч"}`, nil, http.StatusOK)
+	validateCall(t, env, http.MethodPost, decURL, `{"decision":"rejected","comment":"Передумал"}`, nil, http.StatusConflict)
+
+	// 7. GET /health при недоступной БД → 503
 	_ = idleEnv.repo.Close()
 	validateCall(t, idleEnv, http.MethodGet, "/health", "", map[string]string{"X-API-Key": ""}, http.StatusServiceUnavailable)
 }

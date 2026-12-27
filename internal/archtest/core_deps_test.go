@@ -14,7 +14,7 @@ import (
 const module = "github.com/AIProgramIngeneering2026/team-kepler22"
 
 // core это пакеты ядра. Адаптеры к HTTP и базе данных живут вне этого списка.
-var core = []string{"vuln", "job", "tool", "registry", "prioritizer", "dispatcher", "runner", "service", "tools", "storage/memory"}
+var core = []string{"vuln", "job", "tool", "registry", "prioritizer", "dispatcher", "runner", "service", "advice", "tools", "storage/memory"}
 
 // forbidden запрещены в ядре, хотя и входят в стандартную библиотеку.
 var forbidden = []string{"net/http", "database/sql"}

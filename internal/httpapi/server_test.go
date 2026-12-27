@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AIProgramIngeneering2026/team-kepler22/internal/advice"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/dispatcher"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/httpapi"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/job"
@@ -20,6 +21,7 @@ import (
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/runner"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/service"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/storage/sqlite"
+	"github.com/AIProgramIngeneering2026/team-kepler22/internal/tools/advisor"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/tools/epss"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/tools/kev"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/tools/osv"
@@ -98,7 +100,8 @@ func newTestEnv(t *testing.T, dbPath string, o fakeOSV, startWorkers bool) *test
 	}
 
 	svc := service.New(repo, reg, run)
-	api := httpapi.New(svc, repo, httpapi.Config{APIKey: testAPIKey})
+	advSvc := advice.NewService(repo, repo, advisor.NewMock(), advice.Config{})
+	api := httpapi.New(svc, repo, httpapi.Config{APIKey: testAPIKey, Advisor: advSvc})
 	srv := httptest.NewServer(api.Handler())
 
 	var once sync.Once

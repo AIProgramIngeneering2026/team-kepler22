@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/AIProgramIngeneering2026/team-kepler22/internal/advice"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/service"
 )
 
@@ -34,17 +35,19 @@ type Config struct {
 	MaxBodyBytes   int64
 	IdempotencyTTL time.Duration
 	Logger         *slog.Logger
+	Advisor        *advice.Service
 }
 
 // Server это HTTP-адаптер VulnTriage API.
 type Server struct {
-	svc    *service.Service
-	health HealthChecker
-	apiKey string
-	maxLen int64
-	ttl    time.Duration
-	log    *slog.Logger
-	mux    *http.ServeMux
+	svc     *service.Service
+	advisor *advice.Service
+	health  HealthChecker
+	apiKey  string
+	maxLen  int64
+	ttl     time.Duration
+	log     *slog.Logger
+	mux     *http.ServeMux
 }
 
 // New создаёт HTTP-сервер поверх Job Service и хранилища.
@@ -63,18 +66,21 @@ func New(svc *service.Service, health HealthChecker, cfg Config) *Server {
 	}
 
 	s := &Server{
-		svc:    svc,
-		health: health,
-		apiKey: cfg.APIKey,
-		maxLen: maxLen,
-		ttl:    ttl,
-		log:    logger,
-		mux:    http.NewServeMux(),
+		svc:     svc,
+		advisor: cfg.Advisor,
+		health:  health,
+		apiKey:  cfg.APIKey,
+		maxLen:  maxLen,
+		ttl:     ttl,
+		log:     logger,
+		mux:     http.NewServeMux(),
 	}
 
 	s.mux.HandleFunc("/jobs", s.routeJobs)
 	s.mux.HandleFunc("/jobs/{id}", s.routeJobByID)
 	s.mux.HandleFunc("/jobs/{id}/cancel", s.routeJobCancel)
+	s.mux.HandleFunc("/jobs/{id}/advice", s.routeJobAdvice)
+	s.mux.HandleFunc("/jobs/{id}/advice/{proposal_id}/decision", s.routeJobAdviceDecision)
 	s.mux.HandleFunc("/health", s.routeHealth)
 	s.mux.HandleFunc("/livez", s.routeLivez)
 	s.mux.HandleFunc("/readyz", s.routeReadyz)

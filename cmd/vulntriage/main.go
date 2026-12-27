@@ -15,6 +15,7 @@ import (
 	epssadapter "github.com/AIProgramIngeneering2026/team-kepler22/internal/adapters/epss"
 	kevadapter "github.com/AIProgramIngeneering2026/team-kepler22/internal/adapters/kev"
 	osvadapter "github.com/AIProgramIngeneering2026/team-kepler22/internal/adapters/osv"
+	"github.com/AIProgramIngeneering2026/team-kepler22/internal/advice"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/dispatcher"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/httpapi"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/job"
@@ -23,6 +24,7 @@ import (
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/service"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/storage/postgres"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/storage/sqlite"
+	"github.com/AIProgramIngeneering2026/team-kepler22/internal/tools/advisor"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/tools/epss"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/tools/kev"
 	"github.com/AIProgramIngeneering2026/team-kepler22/internal/tools/osv"
@@ -31,6 +33,7 @@ import (
 type storageBackend interface {
 	job.Repository
 	service.IdempotencyRepository
+	advice.Repository
 	httpapi.HealthChecker
 	Close() error
 }
@@ -79,9 +82,13 @@ func main() {
 	run.Start(ctx, 2)
 
 	svc := service.New(repo, reg, run)
-	api := httpapi.New(svc, repo, httpapi.Config{
-		APIKey: apiKey,
+	adviceSvc := advice.NewService(repo, repo, advisor.NewMock(), advice.Config{
 		Logger: log,
+	})
+	api := httpapi.New(svc, repo, httpapi.Config{
+		APIKey:  apiKey,
+		Logger:  log,
+		Advisor: adviceSvc,
 	})
 
 	srv := &http.Server{
